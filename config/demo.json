@@ -1,0 +1,8 @@
+{
+  "interval_seconds": 3,
+  "timeout_seconds": 1,
+  "targets": [
+    {"id":"demo_http","name":"Demo HTTP 健檢","kind":"http","port":8766,"path":"/health","enabled":true},
+    {"id":"demo_tcp","name":"Demo TCP 連線","kind":"tcp","port":8766,"path":"/","enabled":true}
+  ]
+}

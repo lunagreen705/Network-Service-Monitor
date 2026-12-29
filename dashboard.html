@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Service Monitor</title>
+<style>
+:root{color-scheme:dark;--bg:#0f172a;--panel:#17233a;--border:#34445d;--muted:#b0bfd3;--up:#68e0b7;--down:#ff9193}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f7fc;font:15px system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:24px}
+header{display:flex;justify-content:space-between;gap:20px;align-items:center;flex-wrap:wrap}h1{margin:0;font-size:clamp(25px,5vw,38px)}h2{font-size:20px;margin:0 0 17px}.eyebrow{color:var(--up);font-weight:700;letter-spacing:.12em;font-size:12px}p,.muted{color:var(--muted)}
+a{color:var(--up);padding:9px 15px;border:1px solid var(--border);border-radius:8px;text-decoration:none}section{margin:24px 0;padding:19px;background:var(--panel);border:1px solid var(--border);border-radius:14px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}.card{border:1px solid var(--border);padding:15px;border-radius:11px}strong{font-size:24px}.up{color:var(--up)}.down{color:var(--down)}.off{color:var(--muted)}.endpoint{overflow-wrap:anywhere;font-size:12px}.chart{display:flex;height:70px;align-items:flex-end;gap:3px;margin-top:12px}.bar{flex:1;min-width:3px;background:var(--up);border-radius:3px 3px 0 0}.bar.down{background:var(--down)}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--border)}th{color:var(--muted);font-size:12px}time{font-variant-numeric:tabular-nums}.statusline{padding:10px;border-left:3px solid var(--up);background:#1e3045}@media(max-width:550px){main{padding:12px}section{padding:12px}}
+</style></head><body><main>
+<header><div><div class="eyebrow">LOCAL NETWORK OPERATIONS</div><h1>服務監控中心</h1><p>本機 HTTP / TCP 健檢 · SQLite 時間序列與狀態轉換</p></div><a href="/export.csv">下載檢查紀錄 CSV</a></header>
+<div class="statusline" id="summary" role="status">等待監控資料…</div>
+<section><h2>受監控服務</h2><div id="targets" class="grid"></div><p>延遲柱：最近 30 筆，依單一服務最大延遲等比例縮放。綠色 UP，紅色 DOWN；請將滑鼠移至各柱查看實際毫秒數。</p></section>
+<section><h2>狀態轉換與告警</h2><div class="scroll"><table><thead><tr><th>時間（UTC）</th><th>服務</th><th>原狀態</th><th>新狀態</th><th>訊息</th></tr></thead><tbody id="events"></tbody></table></div></section>
+<section><h2>最近檢查明細</h2><div class="scroll"><table><thead><tr><th>時間（UTC）</th><th>服務</th><th>狀態</th><th>延遲 ms</th><th>結果</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<p>僅允許預先配置的 127.0.0.1 端點。停用／修改服務需重啟監控器；無外部通知或網路掃描功能。</p></main>
+<script>
+const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
+const style=s=>s==='UP'?'up':s==='DOWN'?'down':'off';
+function row(body,values){const tr=el('tr');values.forEach(v=>tr.append(el('td',String(v??'—'))));body.append(tr);}
+async function refresh(){
+ try{
+  const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();
+  const active=d.targets.filter(t=>t.enabled),up=active.filter(t=>t.latest?.status==='UP').length,down=active.filter(t=>t.latest?.status==='DOWN').length;
+  document.querySelector('#summary').textContent='啟用 '+active.length+' · 正常 '+up+' · 異常 '+down+' · 等待 '+(active.length-up-down)+' · 更新 '+d.generated_at;
+  const targets=document.querySelector('#targets');targets.replaceChildren();
+  for(const t of d.targets){const card=el('article',undefined,'card'),v=t.latest,stats=d.series[t.id]||[],state=t.enabled?(v?.status||'等待'):'停用';
+   card.append(el('h3',t.name),el('p',t.endpoint,'endpoint'),el('strong',state,style(state)),el('p',v?'最新 '+v.latency_ms+' ms · '+v.detail:'尚無檢查'),el('p',t.availability_pct===null?'近期成功率 —':'最近 '+stats.length+' 筆成功率 '+t.availability_pct+'%'));
+   const chart=el('div',undefined,'chart');chart.setAttribute('aria-label','近30筆延遲');const max=Math.max(1,...stats.map(x=>x.latency_ms));
+   for(const x of stats){const bar=el('span',undefined,'bar '+style(x.status));bar.style.height=Math.max(5,x.latency_ms/max*100)+'%';bar.title=x.checked_at+' '+x.status+' '+x.latency_ms+' ms';chart.append(bar);}card.append(chart);targets.append(card);
+  }
+  const events=document.querySelector('#events');events.replaceChildren();d.events.forEach(x=>row(events,[x.checked_at,x.name,x.previous_status,x.status,x.detail]));
+  const history=document.querySelector('#history');history.replaceChildren();Object.values(d.series).flat().sort((a,b)=>b.id-a.id).slice(0,50).forEach(x=>row(history,[x.checked_at,x.name,x.status,x.latency_ms,x.detail]));
+ }catch(e){document.querySelector('#summary').textContent='無法載入監控資料：'+e.message;}
+}
+refresh();setInterval(refresh,3000);
+</script></body></html>
